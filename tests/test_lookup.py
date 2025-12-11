@@ -43,10 +43,12 @@ def test_normalize_lot_code():
 
 
 def test_best_by_validation():
-    req = LookupRequest(upc="012345678905", best_by_date="2025-01-15")
+    req = LookupRequest(upc="012345678905", product_hint=None, lot_code=None, best_by_date="2025-01-15")
+
     assert req.best_by_date == "2025-01-15"
     with pytest.raises(ValueError):
-        LookupRequest(upc="012345678905", best_by_date="15/01/2025")
+        LookupRequest(upc="012345678905", product_hint=None, lot_code=None, best_by_date="15/01/2025")
+
 
 
 def test_lookup_exact_match_with_lot_and_best_by(client):
