@@ -9,6 +9,7 @@ Local-first FastAPI service that looks up food recalls by UPC, returns evidence-
 - Or fetch fresh FDA recalls (last 90 days by default): `python -m ingestion.fda_ingest --days 90`
 - Run API: `uvicorn app.main:app --reload --port 8000`
 - Open docs: http://localhost:8000/docs
+- Frontend (Next.js): see `web/` folder; run `npm install` and `npm run dev`
 
 ## Endpoints
 - `POST /lookup` — UPC lookup with optional `product_hint` for fuzzy fallback, plus `lot_code` and `best_by_date` filters.
@@ -58,6 +59,14 @@ curl "http://localhost:8000/recalls/search?q=berry"
 - Fallback search uses fuzzy scoring over brand/product/reason when UPC is unknown.
 - Simple in-memory rate limiter (60 req/min per client) to guard the API.
 - Lot/best-by filters are applied on UPC matches when data is present, and responses include matched fields + explanation traces (why a recall matched, including lot/best-by when available).
+- The React/Next.js UI (in `web/`) calls the FastAPI backend at `http://127.0.0.1:8000` by default; set `NEXT_PUBLIC_API_BASE` to override.
+
+## Frontend (Next.js + Tailwind)
+- Location: `web/`
+- Install deps: `cd web && npm install`
+- Run dev server: `npm run dev` (defaults to http://localhost:3000)
+- Env: set `NEXT_PUBLIC_API_BASE` if your API isn’t on `http://127.0.0.1:8000`
+- Stack: Next 16, React 19.2, Tailwind, TypeScript, SWR for mutations.
 
 ## Safety & Scope
 - Responses are informational only; no medical advice or diagnostics.

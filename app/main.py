@@ -4,6 +4,7 @@ from typing import List, Literal, Optional
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -23,6 +24,17 @@ app = FastAPI(
     title="Food Recall Lookup",
     version="0.1.0",
     description="Local-first UPC recall lookup with citations",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 limiter = SlidingWindowRateLimiter(limit=60, window_seconds=60)
@@ -57,7 +69,7 @@ class RecallMatch(BaseModel):
 
 
 class LookupRequest(BaseModel):
-    upc: str = Field(..., description="UPC digits, spaces and hyphens allowed")
+    upc: Optional[str] = Field(None, description="UPC digits, spaces and hyphens allowed")
     product_hint: Optional[str] = Field(
         None, description="Optional brand/product keywords to improve fallback search"
     )
@@ -252,15 +264,23 @@ async def health():
 
 @app.post("/lookup", response_model=LookupResponse)
 async def lookup(request: LookupRequest, conn=Depends(db_dependency)):
-    try:
-        normalized_upc = normalize_upc(request.upc)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not any([request.upc, request.product_hint, request.lot_code, request.best_by_date]):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide at least one of: upc, product_hint, lot_code, best_by_date",
+        )
+
+    normalized_upc: Optional[str] = None
+    if request.upc:
+        try:
+            normalized_upc = normalize_upc(request.upc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     lot_filter = normalize_lot_code(request.lot_code)
     best_by_filter = request.best_by_date
 
-    matches = find_by_upc(conn, normalized_upc)
+    matches = find_by_upc(conn, normalized_upc) if normalized_upc else []
     if matches:
         filtered: List[Recall] = []
         for rec in matches:
@@ -295,7 +315,9 @@ async def lookup(request: LookupRequest, conn=Depends(db_dependency)):
 
     # Fallback: use product hint or all recalls to offer best-effort matches
     recalls = fetch_all_recalls(conn)
-    hint = request.product_hint or normalized_upc
+    hint = request.product_hint or lot_filter or best_by_filter or (normalized_upc or "")
+    if not hint:
+        raise HTTPException(status_code=400, detail="No query terms provided")
     candidates = fuzzy_candidates(
         recalls,
         hint,

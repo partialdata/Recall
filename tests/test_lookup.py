@@ -80,3 +80,14 @@ def test_lookup_lot_mismatch_still_returns_explanation(client):
     match = data["matches"][0]
     assert any("lot_code" in field for field in match["matched_fields"])
     assert match["explanation"]
+
+
+def test_lookup_by_product_hint_only(client):
+    payload = {
+        "product_hint": "peanut butter",
+    }
+    resp = client.post("/lookup", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] in ("possible_match", "recalled")
+    assert data["matches"]
