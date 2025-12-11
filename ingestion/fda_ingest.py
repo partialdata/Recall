@@ -15,6 +15,45 @@ from app.db import DB_PATH, ensure_db, get_connection
 API_URL = "https://api.fda.gov/food/enforcement.json"
 
 
+def normalize_lot_code(value: str) -> str:
+    return value.strip().upper()
+
+
+def extract_best_by_dates(text: str) -> List[str]:
+    """Find date-like strings and normalize to YYYY-MM-DD when possible."""
+    candidates: List[str] = []
+    patterns = [
+        r"(\d{4})[-/](\d{2})[-/](\d{2})",  # YYYY-MM-DD or YYYY/MM/DD
+        r"(\d{2})[-/](\d{2})[-/](\d{4})",  # MM-DD-YYYY or MM/DD/YYYY
+        r"(\d{8})",  # YYYYMMDD
+    ]
+    for pat in patterns:
+        for match in re.findall(pat, text):
+            if isinstance(match, tuple):
+                if len(match[0]) == 4:  # YYYY, MM, DD
+                    y, m, d = match
+                elif len(match[2]) == 4:  # MM, DD, YYYY
+                    m, d, y = match
+                else:
+                    continue
+            else:
+                raw = match
+                y, m, d = raw[:4], raw[4:6], raw[6:]
+            try:
+                iso = dt.date(int(y), int(m), int(d)).isoformat()
+                candidates.append(iso)
+            except ValueError:
+                continue
+    # dedupe preserve order
+    seen = set()
+    output: List[str] = []
+    for c in candidates:
+        if c not in seen:
+            seen.add(c)
+            output.append(c)
+    return output
+
+
 def extract_upcs(texts: List[str]) -> List[str]:
     """Pull plausible UPC-like digit strings from free text."""
     upc_re = re.compile(r"\b(\d{8,14})\b")
@@ -50,8 +89,8 @@ def normalize_record(entry: Dict[str, Any]) -> Dict[str, Any]:
     url = f'https://api.fda.gov/food/enforcement.json?search=recall_number:"{recall_id}"'
 
     code_info = entry.get("code_info", "") or ""
-    lot_codes = [c.strip() for c in re.split(r"[;,/]", code_info) if c.strip()]
-    best_by_dates: List[str] = []
+    lot_codes = [normalize_lot_code(c) for c in re.split(r"[;,/]", code_info) if c.strip()]
+    best_by_dates: List[str] = extract_best_by_dates(code_info)
 
     upcs = extract_upcs(
         [

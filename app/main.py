@@ -1,10 +1,11 @@
 import time
 from difflib import SequenceMatcher
 from typing import List, Literal, Optional
+from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.db import (
     DB_PATH,
@@ -46,12 +47,12 @@ class RecallMatch(BaseModel):
     actions: Optional[str] = None
     distribution: Optional[str] = None
     url: Optional[str] = None
-    evidence: List[Evidence] = []
-    lot_codes: List[str] = []
-    best_by_dates: List[str] = []
+    evidence: List[Evidence] = Field(default_factory=list)
+    lot_codes: List[str] = Field(default_factory=list)
+    best_by_dates: List[str] = Field(default_factory=list)
     match_type: Literal["exact", "fuzzy"]
     score: float
-    matched_fields: List[str]
+    matched_fields: List[str] = Field(default_factory=list)
     explanation: Optional[str] = None
 
 
@@ -66,6 +67,27 @@ class LookupRequest(BaseModel):
     best_by_date: Optional[str] = Field(
         None, description="Optional best-by/expiration date to filter affected units"
     )
+
+    @field_validator("lot_code")
+    def normalize_lot(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        normalized = v.strip().upper()
+        return normalized or None
+
+    @field_validator("best_by_date")
+    def normalize_best_by(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        candidate = v.strip()
+        if not candidate:
+            return None
+        # Accept ISO-like formats; raise on invalid to avoid noisy filters
+        try:
+            parsed = datetime.fromisoformat(candidate)
+        except ValueError as exc:
+            raise ValueError("best_by_date must be ISO-like, e.g., 2025-01-15") from exc
+        return parsed.date().isoformat()
 
 
 class LookupResponse(BaseModel):
@@ -87,6 +109,19 @@ def normalize_upc(raw: str) -> str:
     return digits
 
 
+def normalize_lot_code(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip().upper()
+    return cleaned or None
+
+
+def match_best_by(candidate: Optional[str], known: List[str]) -> bool:
+    if not candidate or not known:
+        return False
+    return candidate in known
+
+
 def build_explanation(
     recall: Recall,
     match_type: Literal["exact", "fuzzy"],
@@ -98,12 +133,12 @@ def build_explanation(
     if match_type == "exact":
         matched.append("upc")
     if lot_code:
-        if recall.lot_codes and lot_code in recall.lot_codes:
+        if recall.lot_codes and lot_code in [lc.upper() for lc in recall.lot_codes]:
             matched.append("lot_code")
         else:
             matched.append("lot_code (not listed)")
     if best_by:
-        if recall.best_by_dates and best_by in recall.best_by_dates:
+        if match_best_by(best_by, recall.best_by_dates):
             matched.append("best_by")
         else:
             matched.append("best_by (not listed)")
@@ -222,15 +257,19 @@ async def lookup(request: LookupRequest, conn=Depends(db_dependency)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    lot_filter = normalize_lot_code(request.lot_code)
+    best_by_filter = request.best_by_date
+
     matches = find_by_upc(conn, normalized_upc)
     if matches:
         filtered: List[Recall] = []
         for rec in matches:
-            if request.lot_code and rec.lot_codes:
-                if request.lot_code not in rec.lot_codes:
+            if lot_filter and rec.lot_codes:
+                normalized_lots = [normalize_lot_code(lc) for lc in rec.lot_codes]
+                if lot_filter not in normalized_lots:
                     continue
-            if request.best_by_date and rec.best_by_dates:
-                if request.best_by_date not in rec.best_by_dates:
+            if best_by_filter and rec.best_by_dates:
+                if best_by_filter not in rec.best_by_dates:
                     continue
             filtered.append(rec)
         final_matches = filtered if filtered else matches
@@ -241,14 +280,16 @@ async def lookup(request: LookupRequest, conn=Depends(db_dependency)):
                     m,
                     match_type="exact",
                     score=1.0,
-                    lot_code=request.lot_code,
-                    best_by=request.best_by_date,
+                    lot_code=lot_filter,
+                    best_by=best_by_filter,
                 )
                 for m in final_matches
             ],
             message="Exact UPC match found."
             + (
-                " Filtered by lot/best-by." if request.lot_code or request.best_by_date else ""
+                " Filtered by lot/best-by."
+                if lot_filter or best_by_filter
+                else ""
             ),
         )
 
@@ -258,8 +299,8 @@ async def lookup(request: LookupRequest, conn=Depends(db_dependency)):
     candidates = fuzzy_candidates(
         recalls,
         hint,
-        lot_code=request.lot_code,
-        best_by=request.best_by_date,
+        lot_code=lot_filter,
+        best_by=best_by_filter,
     )
     if candidates:
         return LookupResponse(
