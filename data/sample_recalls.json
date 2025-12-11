@@ -1,0 +1,86 @@
+[
+  {
+    "recall_id": "fda-2024-001",
+    "source": "FDA",
+    "title": "Certain Peanut Butter Products Recalled Due to Salmonella",
+    "recall_date": "2024-06-12",
+    "brand": "SunField",
+    "product": "Creamy Peanut Butter 16oz",
+    "upcs": ["012345678905", "012345678912"],
+    "hazard": "Potential Salmonella contamination",
+    "reason": "Internal testing found Salmonella in a finished product sample.",
+    "actions": "Do not consume. Dispose of the product or return it to the place of purchase for a refund.",
+    "distribution": "Nationwide in the United States",
+    "url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall",
+    "evidence": [
+      {
+        "label": "Hazard",
+        "text": "\"The recall was initiated after routine testing detected Salmonella in a single lot.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall#hazard",
+        "location": "Notice paragraph 2"
+      },
+      {
+        "label": "Action",
+        "text": "\"Consumers should not eat this product and should discard it immediately.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall#action",
+        "location": "Notice paragraph 4"
+      }
+    ]
+  },
+  {
+    "recall_id": "fda-2024-014",
+    "source": "FDA",
+    "title": "Frozen Berry Mix Recalled Over Possible Listeria",
+    "recall_date": "2024-09-03",
+    "brand": "North Valley Farms",
+    "product": "Frozen Berry Medley 32oz",
+    "upcs": ["009999111177"],
+    "hazard": "Possible Listeria monocytogenes contamination",
+    "reason": "A supplier notified the company that frozen raspberries used in the medley may be contaminated.",
+    "actions": "Check your freezer and return the product to the retailer; do not consume.",
+    "distribution": "CA, OR, WA, NV, AZ",
+    "url": "https://www.fda.gov/food/recalls/frozen-berry-mix-recall",
+    "evidence": [
+      {
+        "label": "Hazard",
+        "text": "\"The raspberries in the medley may be contaminated with Listeria monocytogenes.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/frozen-berry-mix-recall#hazard",
+        "location": "Notice bullet 1"
+      },
+      {
+        "label": "Distribution",
+        "text": "\"Product was shipped to retailers in CA, OR, WA, NV, and AZ.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/frozen-berry-mix-recall#distribution",
+        "location": "Notice bullet 3"
+      }
+    ]
+  },
+  {
+    "recall_id": "usda-2024-221",
+    "source": "USDA",
+    "title": "Ready-to-Eat Chicken Wraps Recalled for Possible Foreign Matter",
+    "recall_date": "2024-11-18",
+    "brand": "Harvest Street",
+    "product": "Chicken Caesar Wrap 10oz",
+    "upcs": ["078113000515"],
+    "hazard": "Potential contamination with small pieces of plastic",
+    "reason": "Customers reported finding small pieces of hard plastic in the wraps.",
+    "actions": "Do not consume; discard or return to the place of purchase.",
+    "distribution": "Regional grocers in the Northeast US",
+    "url": "https://www.fsis.usda.gov/recalls-alerts/chicken-wrap-recall",
+    "evidence": [
+      {
+        "label": "Hazard",
+        "text": "\"The product may contain small pieces of hard plastic.\"",
+        "citation_url": "https://www.fsis.usda.gov/recalls-alerts/chicken-wrap-recall#hazard",
+        "location": "Notice paragraph 1"
+      },
+      {
+        "label": "Action",
+        "text": "\"Consumers are urged not to consume this product and to discard it.\"",
+        "citation_url": "https://www.fsis.usda.gov/recalls-alerts/chicken-wrap-recall#action",
+        "location": "Notice paragraph 3"
+      }
+    ]
+  }
+]
