@@ -33,7 +33,26 @@ export type LookupResponse = {
 };
 
 export type LookupRequest = {
-  upc: string;
+  upc?: string;
+  product_hint?: string;
+  lot_code?: string;
+  best_by_date?: string;
+};
+
+export type QAChunk = {
+  text: string;
+  score: number;
+};
+
+export type QAResponse = {
+  recall_id: string;
+  recall_title?: string | null;
+  chunks: QAChunk[];
+};
+
+export type QARequest = {
+  question: string;
+  upc?: string;
   product_hint?: string;
   lot_code?: string;
   best_by_date?: string;

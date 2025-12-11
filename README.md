@@ -2,18 +2,28 @@
 
 Local-first FastAPI service that looks up food recalls by UPC, returns evidence-backed matches, and provides a simple admin view of ingestion runs. Data lives in DuckDB and can be refreshed via a small ingestion script.
 
-## Quickstart
-- `python3 -m venv .venv && source .venv/bin/activate`
-- `pip install -r requirements.txt`
-- Load sample data: `python -m ingestion.load_sample_data`
-- Or fetch fresh FDA recalls (last 90 days by default): `python -m ingestion.fda_ingest --days 90`
-- Run API: `uvicorn app.main:app --reload --port 8000`
-- Open docs: http://localhost:8000/docs
-- Frontend (Next.js): see `web/` folder; run `npm install` and `npm run dev`
+## Quickstart (Backend)
+1) `python3 -m venv .venv && source .venv/bin/activate`
+2) `pip install -r requirements.txt`
+3) Load data (choose one):
+   - Sample data (local only): `python -m ingestion.load_sample_data`
+   - Fresh FDA data (manual, requires API key): `OPENFDA_API_KEY=... python -m ingestion.fda_ingest --days 90 --max-records 1000`
+     - If you see 500s: lower page size (`--page-limit 50`) and chunk days (`--chunk-days 14`)
+     - Target a specific date: `--query 'report_date:[YYYYMMDD+TO+YYYYMMDD]'`
+     - Fail on empty: `--fail-on-empty`
+4) Run API: `uvicorn app.main:app --reload --port 8000`
+5) Open docs: http://localhost:8000/docs
+
+## Quickstart (Frontend)
+1) `cd web`
+2) `npm install`
+3) `npm run dev` (http://localhost:3000)
+4) If your API is not on `http://127.0.0.1:8000`, set `NEXT_PUBLIC_API_BASE` accordingly before `npm run dev`
 
 ## Endpoints
 - `POST /lookup` — UPC lookup with optional `product_hint` for fuzzy fallback, plus `lot_code` and `best_by_date` filters.
 - `GET /recalls/search?q=...` — keyword search across brand/product/reason.
+- `POST /qa` — question answering over recall text (local embeddings), uses the same lookup context (UPC/product/lot/best-by).
 - `GET /admin/runs` — ingestion run history (source, counts, status).
 - `GET /health` — liveness check.
 
@@ -40,17 +50,16 @@ curl "http://localhost:8000/recalls/search?q=berry"
 - Frozen berry mix (Listeria): `009999111177`
 - Chicken wrap (foreign matter): `078113000515`
 
-## Data Pipeline (local)
-- Seed ingestion: `python -m ingestion.load_sample_data`
-- Live ingestion (FDA openFDA API): `python -m ingestion.fda_ingest --days 90 --max-records 1000`
-  - If you see 500s from the API, lower the page size: `--page-limit 50` and/or chunk the window: `--chunk-days 14`
-  - To target a specific date or filter, pass a custom query (bypasses date window): `--query 'report_date:[20251210+TO+20251210]'`
-  - To fail the run if nothing is ingested, add `--fail-on-empty`
-  - Provide your openFDA API key via env `OPENFDA_API_KEY` or `--api-key`
-  - If you suspect sort is causing issues, omit it (default) or supply `--sort report_date:desc`
+## Manual Data Refresh (local-first)
+- Sample data (offline): `python -m ingestion.load_sample_data`
+- FDA openFDA API (manual, uses your key):  
+  `OPENFDA_API_KEY=... python -m ingestion.fda_ingest --days 90 --max-records 1000 --page-limit 50 --chunk-days 14`
+  - Custom date window: `--query 'report_date:[YYYYMMDD+TO+YYYYMMDD]'`
+  - Fail on empty: `--fail-on-empty`
+  - Sort override if needed: `--sort report_date:desc`
 - Tables: `recalls_raw`, `recalls_normalized`, `ingestion_runs`
-- Each ingestion run logs inserted/updated counts and status.
-- To schedule, add a cron entry (example): `0 6 * * * /path/to/venv/bin/python -m ingestion.fda_ingest --days 90`
+- Run history: `SELECT * FROM ingestion_runs ORDER BY started_at DESC;`
+- API uses only local DuckDB; no live calls during lookup/search/qa.
 
 ## Design Notes
 - DuckDB keeps everything local by default; no external services required.
@@ -60,6 +69,13 @@ curl "http://localhost:8000/recalls/search?q=berry"
 - Simple in-memory rate limiter (60 req/min per client) to guard the API.
 - Lot/best-by filters are applied on UPC matches when data is present, and responses include matched fields + explanation traces (why a recall matched, including lot/best-by when available).
 - The React/Next.js UI (in `web/`) calls the FastAPI backend at `http://127.0.0.1:8000` by default; set `NEXT_PUBLIC_API_BASE` to override.
+- RAG/Q&A: `/qa` reuses lookup context (UPC/product/lot/best-by), builds text chunks from recall fields/evidence, embeds them, and returns top-matching snippets for your question so answers stay grounded in the actual notice.
+
+## How RAG works here (and why)
+- Retrieval first: `/qa` finds recalls via the existing lookup (UPC, product hint, lot/best-by), then chunks their text (title, reason, actions, distribution, evidence, and your question) into small pieces.
+- Embeddings: chunks and your question are embedded (local deterministic embedder by default; you can swap in OpenAI later) and scored with cosine similarity.
+- Results: the top chunks per recall are returned with scores to ground answers in real notice text, reducing hallucinations and improving coverage when UPC/lot data is missing.
+- Local-first: no external calls during `/qa`; embeddings are computed on the fly today, with a `recall_chunks` table scaffolded if you want to precompute/store vectors during ingestion.
 
 ## Frontend (Next.js + Tailwind)
 - Location: `web/`
@@ -75,5 +91,3 @@ curl "http://localhost:8000/recalls/search?q=berry"
 
 ## Future Enhancements
 - Extend ingestion to pull real FDA/USDA feeds on a schedule.
-- Add a small web UI for UPC entry and evidence display.
-- Wire in embeddings/RAG for question answering over notice text.

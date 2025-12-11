@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import useSWRMutation from "swr/mutation";
-import { LookupRequest, LookupResponse, RecallMatch } from "./types";
+import {
+  LookupRequest,
+  LookupResponse,
+  RecallMatch,
+  QARequest,
+  QAResponse,
+} from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8000";
 
@@ -10,6 +16,26 @@ async function lookupFetcher(
   url: string,
   { arg }: { arg: LookupRequest }
 ): Promise<LookupResponse> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(arg),
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Request failed: ${response.status} ${
+        text ? `- ${text.slice(0, 200)}` : ""
+      }`
+    );
+  }
+  return response.json();
+}
+
+async function qaFetcher(
+  url: string,
+  { arg }: { arg: QARequest }
+): Promise<QAResponse[]> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -152,6 +178,7 @@ export default function RecallForm() {
     best_by_date: "",
   });
   const [clientError, setClientError] = useState<string | null>(null);
+  const [question, setQuestion] = useState<string>("");
 
   const { trigger, data, error, isMutating } = useSWRMutation<
     LookupResponse,
@@ -159,6 +186,16 @@ export default function RecallForm() {
     string,
     LookupRequest
   >(`${API_BASE}/lookup`, lookupFetcher);
+
+  const {
+    trigger: ask,
+    data: qaData,
+    error: qaError,
+    isMutating: asking,
+  } = useSWRMutation<QAResponse[], Error, string, QARequest>(
+    `${API_BASE}/qa`,
+    qaFetcher
+  );
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,6 +205,23 @@ export default function RecallForm() {
     }
     setClientError(null);
     await trigger(form);
+  };
+
+  const onAsk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!question.trim()) {
+      setClientError("Enter a question for recall Q&A.");
+      return;
+    }
+    if (!form.upc && !form.product_hint && !form.lot_code && !form.best_by_date) {
+      setClientError("Provide context (UPC, product hint, lot, or best-by) before asking.");
+      return;
+    }
+    setClientError(null);
+    await ask({
+      question,
+      ...form,
+    });
   };
 
   return (
@@ -224,13 +278,73 @@ export default function RecallForm() {
           {clientError && <span className="text-sm text-red-600">{clientError}</span>}
           {error && (
             <span className="text-sm text-red-600">
-              Error: {error.message}. Check API URL (
-              {API_BASE}/lookup) and server status.
+              Error: {error.message}. Check API URL ({API_BASE}/lookup) and server status.
             </span>
           )}
         </div>
       </form>
       <Results data={data} />
+      <div className="space-y-3">
+        <form className="space-y-3" onSubmit={onAsk}>
+          <label className="space-y-1 block">
+            <span className="text-sm font-medium text-slate-800">
+              Ask a question about the recall (e.g., lots, regions, actions)
+            </span>
+            <textarea
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-slate-900 shadow-sm focus:border-accent focus:outline-none"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="e.g. What lots are affected?"
+              rows={3}
+            />
+          </label>
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow hover:bg-sky-500 disabled:opacity-60"
+              disabled={asking}
+            >
+              {asking ? "Asking..." : "Ask"}
+            </button>
+            {clientError && <span className="text-sm text-red-600">{clientError}</span>}
+            {qaError && (
+              <span className="text-sm text-red-600">
+                Q&A error: {qaError.message}. Verify API is running at {API_BASE}/qa
+              </span>
+            )}
+          </div>
+        </form>
+        {qaData && qaData.length > 0 && (
+          <div className="space-y-3">
+            <p className="text-sm font-semibold text-slate-800">Q&A results</p>
+            <div className="space-y-3">
+              {qaData.map((qa) => (
+                <div key={qa.recall_id} className="card p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">
+                        {qa.recall_title || qa.recall_id}
+                      </p>
+                      <p className="text-xs text-slate-600">{qa.recall_id}</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {qa.chunks.map((chunk, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                      >
+                        <div className="text-xs text-slate-500">Score: {chunk.score}</div>
+                        <div className="text-sm text-slate-800">{chunk.text}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

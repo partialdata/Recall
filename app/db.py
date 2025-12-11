@@ -84,6 +84,17 @@ def ensure_db(conn: duckdb.DuckDBPyConnection) -> None:
     )
     _ensure_column(conn, "recalls_normalized", "lot_codes", "VARCHAR[]")
     _ensure_column(conn, "recalls_normalized", "best_by_dates", "VARCHAR[]")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS recall_chunks (
+            recall_id VARCHAR,
+            chunk_id INTEGER,
+            text VARCHAR,
+            embedding FLOAT[],
+            PRIMARY KEY (recall_id, chunk_id)
+        );
+        """
+    )
 
 
 def _ensure_column(conn: duckdb.DuckDBPyConnection, table: str, col: str, col_type: str) -> None:

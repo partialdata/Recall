@@ -18,6 +18,7 @@ from app.db import (
     get_run_history,
     search_recalls,
 )
+from app.qa_service import retrieve_chunks
 from app.rate_limit import SlidingWindowRateLimiter
 
 app = FastAPI(
@@ -110,6 +111,25 @@ class LookupResponse(BaseModel):
 
 class SearchResponse(BaseModel):
     results: List[RecallMatch]
+
+
+class QARequest(BaseModel):
+    question: str
+    upc: Optional[str] = None
+    product_hint: Optional[str] = None
+    lot_code: Optional[str] = None
+    best_by_date: Optional[str] = None
+
+
+class QAChunk(BaseModel):
+    text: str
+    score: float
+
+
+class QAResponse(BaseModel):
+    recall_id: str
+    recall_title: Optional[str]
+    chunks: List[QAChunk]
 
 
 def normalize_upc(raw: str) -> str:
@@ -352,3 +372,40 @@ async def search(q: str, limit: int = 5, conn=Depends(db_dependency)):
 @app.get("/admin/runs")
 async def admin_runs(conn=Depends(db_dependency)):
     return {"runs": get_run_history(conn)}
+
+
+@app.post("/qa", response_model=List[QAResponse])
+async def qa(request: QARequest, conn=Depends(db_dependency)):
+    # Reuse lookup logic to find candidate recalls
+    lookup_payload = LookupRequest(
+        upc=request.upc,
+        product_hint=request.product_hint,
+        lot_code=request.lot_code,
+        best_by_date=request.best_by_date,
+    )
+    lookup_result = await lookup(lookup_payload, conn)
+    if not lookup_result.matches:
+        raise HTTPException(status_code=404, detail="No recalls found for the query")
+
+    embedder = None  # uses default local embedder; swap with OpenAI later
+    responses: List[QAResponse] = []
+    for match in lookup_result.matches:
+        recall = next(
+            r for r in fetch_all_recalls(conn) if r.recall_id == match.recall_id
+        )
+        chunks = retrieve_chunks(
+            recall=recall,
+            question=request.question,
+            lot_code=request.lot_code,
+            best_by=request.best_by_date,
+            embedder=embedder,
+            top_k=3,
+        )
+        responses.append(
+            QAResponse(
+                recall_id=recall.recall_id,
+                recall_title=recall.title,
+                chunks=[QAChunk(**c) for c in chunks],
+            )
+        )
+    return responses
