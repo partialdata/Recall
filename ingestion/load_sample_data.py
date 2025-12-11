@@ -39,6 +39,8 @@ def ensure_db(conn: duckdb.DuckDBPyConnection) -> None:
             distribution VARCHAR,
             url VARCHAR,
             evidence JSON,
+            lot_codes VARCHAR[],
+            best_by_dates VARCHAR[],
             updated_at TIMESTAMP
         );
         """
@@ -57,6 +59,15 @@ def ensure_db(conn: duckdb.DuckDBPyConnection) -> None:
         );
         """
     )
+    _ensure_column(conn, "recalls_normalized", "lot_codes", "VARCHAR[]")
+    _ensure_column(conn, "recalls_normalized", "best_by_dates", "VARCHAR[]")
+
+
+def _ensure_column(conn: duckdb.DuckDBPyConnection, table: str, col: str, col_type: str) -> None:
+    info = conn.execute(f"PRAGMA table_info('{table}')").fetchall()
+    names = {row[1] for row in info}
+    if col not in names:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type};")
 
 
 def load_dataset(data_path: Path) -> List[Dict[str, Any]]:
@@ -94,9 +105,9 @@ def upsert_recall(
         """
         INSERT INTO recalls_normalized (
             recall_id, source, title, recall_date, brand, product, upcs, hazard,
-            reason, actions, distribution, url, evidence, updated_at
+            reason, actions, distribution, url, evidence, lot_codes, best_by_dates, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [
             recall_id,
@@ -112,6 +123,8 @@ def upsert_recall(
             recall.get("distribution"),
             recall.get("url"),
             json.dumps(recall.get("evidence", [])),
+            recall.get("lot_codes", []),
+            recall.get("best_by_dates", []),
             now,
         ],
     )

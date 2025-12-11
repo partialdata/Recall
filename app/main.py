@@ -47,14 +47,24 @@ class RecallMatch(BaseModel):
     distribution: Optional[str] = None
     url: Optional[str] = None
     evidence: List[Evidence] = []
+    lot_codes: List[str] = []
+    best_by_dates: List[str] = []
     match_type: Literal["exact", "fuzzy"]
     score: float
+    matched_fields: List[str]
+    explanation: Optional[str] = None
 
 
 class LookupRequest(BaseModel):
     upc: str = Field(..., description="UPC digits, spaces and hyphens allowed")
     product_hint: Optional[str] = Field(
         None, description="Optional brand/product keywords to improve fallback search"
+    )
+    lot_code: Optional[str] = Field(
+        None, description="Optional lot/batch code to filter affected units"
+    )
+    best_by_date: Optional[str] = Field(
+        None, description="Optional best-by/expiration date to filter affected units"
     )
 
 
@@ -77,7 +87,40 @@ def normalize_upc(raw: str) -> str:
     return digits
 
 
-def to_match(recall: Recall, match_type: Literal["exact", "fuzzy"], score: float) -> RecallMatch:
+def build_explanation(
+    recall: Recall,
+    match_type: Literal["exact", "fuzzy"],
+    score: float,
+    lot_code: Optional[str] = None,
+    best_by: Optional[str] = None,
+) -> tuple[List[str], str]:
+    matched: List[str] = []
+    if match_type == "exact":
+        matched.append("upc")
+    if lot_code:
+        if recall.lot_codes and lot_code in recall.lot_codes:
+            matched.append("lot_code")
+        else:
+            matched.append("lot_code (not listed)")
+    if best_by:
+        if recall.best_by_dates and best_by in recall.best_by_dates:
+            matched.append("best_by")
+        else:
+            matched.append("best_by (not listed)")
+    explanation = f"Matched via {', '.join(matched) if matched else match_type} (score={round(score,3)})"
+    return matched, explanation
+
+
+def to_match(
+    recall: Recall,
+    match_type: Literal["exact", "fuzzy"],
+    score: float,
+    lot_code: Optional[str] = None,
+    best_by: Optional[str] = None,
+) -> RecallMatch:
+    matched_fields, explanation = build_explanation(
+        recall, match_type, score, lot_code, best_by
+    )
     evidence = [
         Evidence(
             label=item.get("label"),
@@ -100,12 +143,22 @@ def to_match(recall: Recall, match_type: Literal["exact", "fuzzy"], score: float
         distribution=recall.distribution,
         url=recall.url,
         evidence=evidence,
+        lot_codes=recall.lot_codes,
+        best_by_dates=recall.best_by_dates,
         match_type=match_type,
         score=round(score, 3),
+        matched_fields=matched_fields,
+        explanation=explanation,
     )
 
 
-def fuzzy_candidates(all_recalls: List[Recall], query: str, limit: int = 3) -> List[RecallMatch]:
+def fuzzy_candidates(
+    all_recalls: List[Recall],
+    query: str,
+    limit: int = 3,
+    lot_code: Optional[str] = None,
+    best_by: Optional[str] = None,
+) -> List[RecallMatch]:
     scores: List[RecallMatch] = []
     for recall in all_recalls:
         haystack = " ".join(
@@ -117,7 +170,15 @@ def fuzzy_candidates(all_recalls: List[Recall], query: str, limit: int = 3) -> L
             ]
         )
         ratio = SequenceMatcher(None, query.lower(), haystack.lower()).ratio()
-        scores.append(to_match(recall, match_type="fuzzy", score=ratio))
+        scores.append(
+            to_match(
+                recall,
+                match_type="fuzzy",
+                score=ratio,
+                lot_code=lot_code,
+                best_by=best_by,
+            )
+        )
     scores.sort(key=lambda m: m.score, reverse=True)
     return scores[:limit]
 
@@ -163,16 +224,43 @@ async def lookup(request: LookupRequest, conn=Depends(db_dependency)):
 
     matches = find_by_upc(conn, normalized_upc)
     if matches:
+        filtered: List[Recall] = []
+        for rec in matches:
+            if request.lot_code and rec.lot_codes:
+                if request.lot_code not in rec.lot_codes:
+                    continue
+            if request.best_by_date and rec.best_by_dates:
+                if request.best_by_date not in rec.best_by_dates:
+                    continue
+            filtered.append(rec)
+        final_matches = filtered if filtered else matches
         return LookupResponse(
             status="recalled",
-            matches=[to_match(m, match_type="exact", score=1.0) for m in matches],
-            message="Exact UPC match found.",
+            matches=[
+                to_match(
+                    m,
+                    match_type="exact",
+                    score=1.0,
+                    lot_code=request.lot_code,
+                    best_by=request.best_by_date,
+                )
+                for m in final_matches
+            ],
+            message="Exact UPC match found."
+            + (
+                " Filtered by lot/best-by." if request.lot_code or request.best_by_date else ""
+            ),
         )
 
     # Fallback: use product hint or all recalls to offer best-effort matches
     recalls = fetch_all_recalls(conn)
     hint = request.product_hint or normalized_upc
-    candidates = fuzzy_candidates(recalls, hint)
+    candidates = fuzzy_candidates(
+        recalls,
+        hint,
+        lot_code=request.lot_code,
+        best_by=request.best_by_date,
+    )
     if candidates:
         return LookupResponse(
             status="possible_match",
@@ -192,7 +280,9 @@ async def search(q: str, limit: int = 5, conn=Depends(db_dependency)):
     if not q:
         raise HTTPException(status_code=400, detail="Query cannot be empty")
     scored = search_recalls(conn, q)
-    matches = [to_match(item[0], match_type="fuzzy", score=item[1]) for item in scored[:limit]]
+    matches = [
+        to_match(item[0], match_type="fuzzy", score=item[1]) for item in scored[:limit]
+    ]
     return SearchResponse(results=matches)
 
 

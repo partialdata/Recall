@@ -11,7 +11,7 @@ Local-first FastAPI service that looks up food recalls by UPC, returns evidence-
 - Open docs: http://localhost:8000/docs
 
 ## Endpoints
-- `POST /lookup` — UPC lookup with optional `product_hint` for fuzzy fallback.
+- `POST /lookup` — UPC lookup with optional `product_hint` for fuzzy fallback, plus `lot_code` and `best_by_date` filters.
 - `GET /recalls/search?q=...` — keyword search across brand/product/reason.
 - `GET /admin/runs` — ingestion run history (source, counts, status).
 - `GET /health` — liveness check.
@@ -25,6 +25,10 @@ curl -X POST http://localhost:8000/lookup -H "Content-Type: application/json" \
 # Unknown UPC with fuzzy fallback using brand/product hint
 curl -X POST http://localhost:8000/lookup -H "Content-Type: application/json" \
   -d '{"upc":"000000000000", "product_hint":"peanut butter"}'
+
+# UPC with lot/best-by filtering (if present in recall)
+curl -X POST http://localhost:8000/lookup -H "Content-Type: application/json" \
+  -d '{"upc":"012345678905", "lot_code":"L2406S", "best_by_date":"2025-01-15"}'
 
 # Keyword search
 curl "http://localhost:8000/recalls/search?q=berry"
@@ -53,6 +57,7 @@ curl "http://localhost:8000/recalls/search?q=berry"
 - Evidence is stored and returned with citations (`citation_url`, `location`).
 - Fallback search uses fuzzy scoring over brand/product/reason when UPC is unknown.
 - Simple in-memory rate limiter (60 req/min per client) to guard the API.
+- Lot/best-by filters are applied on UPC matches when data is present, and responses include matched fields + explanation traces (why a recall matched, including lot/best-by when available).
 
 ## Safety & Scope
 - Responses are informational only; no medical advice or diagnostics.
@@ -60,7 +65,6 @@ curl "http://localhost:8000/recalls/search?q=berry"
 - Keep OpenAI or other API keys out of the repo; use env vars if you extend the RAG pipeline.
 
 ## Future Enhancements
-- Add lot/best-by date filters and richer explanation traces.
 - Extend ingestion to pull real FDA/USDA feeds on a schedule.
 - Add a small web UI for UPC entry and evidence display.
 - Wire in embeddings/RAG for question answering over notice text.

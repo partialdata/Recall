@@ -49,6 +49,10 @@ def normalize_record(entry: Dict[str, Any]) -> Dict[str, Any]:
     distribution = entry.get("distribution_pattern")
     url = f'https://api.fda.gov/food/enforcement.json?search=recall_number:"{recall_id}"'
 
+    code_info = entry.get("code_info", "") or ""
+    lot_codes = [c.strip() for c in re.split(r"[;,/]", code_info) if c.strip()]
+    best_by_dates: List[str] = []
+
     upcs = extract_upcs(
         [
             entry.get("product_description", ""),
@@ -91,6 +95,8 @@ def normalize_record(entry: Dict[str, Any]) -> Dict[str, Any]:
         "distribution": distribution,
         "url": url,
         "evidence": evidence,
+        "lot_codes": lot_codes,
+        "best_by_dates": best_by_dates,
     }
 
 
@@ -217,9 +223,9 @@ def upsert_recall(conn, recall: Dict[str, Any]) -> Tuple[bool, str]:
         """
         INSERT INTO recalls_normalized (
             recall_id, source, title, recall_date, brand, product, upcs, hazard,
-            reason, actions, distribution, url, evidence, updated_at
+            reason, actions, distribution, url, evidence, lot_codes, best_by_dates, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         [
             recall_id,
@@ -235,6 +241,8 @@ def upsert_recall(conn, recall: Dict[str, Any]) -> Tuple[bool, str]:
             recall.get("distribution"),
             recall.get("url"),
             json.dumps(recall.get("evidence", [])),
+            recall.get("lot_codes", []),
+            recall.get("best_by_dates", []),
             now,
         ],
     )

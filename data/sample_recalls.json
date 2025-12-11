@@ -12,6 +12,8 @@
     "actions": "Do not consume. Dispose of the product or return it to the place of purchase for a refund.",
     "distribution": "Nationwide in the United States",
     "url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall",
+    "lot_codes": ["L2406S", "L2407S"],
+    "best_by_dates": ["2025-01-15", "2025-01-16"],
     "evidence": [
       {
         "label": "Hazard",
@@ -24,6 +26,18 @@
         "text": "\"Consumers should not eat this product and should discard it immediately.\"",
         "citation_url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall#action",
         "location": "Notice paragraph 4"
+      },
+      {
+        "label": "Lots",
+        "text": "\"Lot codes L2406S and L2407S are affected.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall#lot",
+        "location": "Notice paragraph 3"
+      },
+      {
+        "label": "Best By",
+        "text": "\"Best by dates 01/15/2025 and 01/16/2025.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/sunfield-peanut-butter-recall#bestby",
+        "location": "Notice paragraph 3"
       }
     ]
   },
@@ -40,6 +54,8 @@
     "actions": "Check your freezer and return the product to the retailer; do not consume.",
     "distribution": "CA, OR, WA, NV, AZ",
     "url": "https://www.fda.gov/food/recalls/frozen-berry-mix-recall",
+    "lot_codes": ["NVF-0924-01"],
+    "best_by_dates": ["2025-07-30"],
     "evidence": [
       {
         "label": "Hazard",
@@ -52,6 +68,12 @@
         "text": "\"Product was shipped to retailers in CA, OR, WA, NV, and AZ.\"",
         "citation_url": "https://www.fda.gov/food/recalls/frozen-berry-mix-recall#distribution",
         "location": "Notice bullet 3"
+      },
+      {
+        "label": "Lot",
+        "text": "\"Lot NVF-0924-01 is affected.\"",
+        "citation_url": "https://www.fda.gov/food/recalls/frozen-berry-mix-recall#lot",
+        "location": "Notice bullet 4"
       }
     ]
   },
@@ -68,6 +90,8 @@
     "actions": "Do not consume; discard or return to the place of purchase.",
     "distribution": "Regional grocers in the Northeast US",
     "url": "https://www.fsis.usda.gov/recalls-alerts/chicken-wrap-recall",
+    "lot_codes": [],
+    "best_by_dates": [],
     "evidence": [
       {
         "label": "Hazard",

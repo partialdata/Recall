@@ -24,6 +24,8 @@ class Recall:
     distribution: Optional[str]
     url: Optional[str]
     evidence: List[Dict[str, Any]]
+    lot_codes: List[str]
+    best_by_dates: List[str]
 
 
 def get_connection(db_path: Path = DB_PATH) -> duckdb.DuckDBPyConnection:
@@ -33,6 +35,7 @@ def get_connection(db_path: Path = DB_PATH) -> duckdb.DuckDBPyConnection:
 
 
 def ensure_db(conn: duckdb.DuckDBPyConnection) -> None:
+    """Create tables and ensure newer columns exist (lot/best_by)."""
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS recalls_raw (
@@ -59,6 +62,8 @@ def ensure_db(conn: duckdb.DuckDBPyConnection) -> None:
             distribution VARCHAR,
             url VARCHAR,
             evidence JSON,
+            lot_codes VARCHAR[],
+            best_by_dates VARCHAR[],
             updated_at TIMESTAMP
         );
         """
@@ -77,6 +82,15 @@ def ensure_db(conn: duckdb.DuckDBPyConnection) -> None:
         );
         """
     )
+    _ensure_column(conn, "recalls_normalized", "lot_codes", "VARCHAR[]")
+    _ensure_column(conn, "recalls_normalized", "best_by_dates", "VARCHAR[]")
+
+
+def _ensure_column(conn: duckdb.DuckDBPyConnection, table: str, col: str, col_type: str) -> None:
+    info = conn.execute(f"PRAGMA table_info('{table}')").fetchall()
+    names = {row[1] for row in info}
+    if col not in names:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type};")
 
 
 def row_to_recall(row: Sequence[Any]) -> Recall:
@@ -86,6 +100,8 @@ def row_to_recall(row: Sequence[Any]) -> Recall:
     except json.JSONDecodeError:
         evidence = []
     upc_list = row[6] or []
+    lot_codes = row[13] if len(row) > 13 else []
+    best_by_dates = row[14] if len(row) > 14 else []
     # DuckDB returns lists as Python lists
     return Recall(
         recall_id=row[0],
@@ -101,6 +117,8 @@ def row_to_recall(row: Sequence[Any]) -> Recall:
         distribution=row[10],
         url=row[11],
         evidence=evidence,
+        lot_codes=lot_codes or [],
+        best_by_dates=best_by_dates or [],
     )
 
 
@@ -108,7 +126,7 @@ def fetch_all_recalls(conn: duckdb.DuckDBPyConnection) -> List[Recall]:
     rows = conn.execute(
         """
         SELECT recall_id, source, title, recall_date, brand, product, upcs,
-               hazard, reason, actions, distribution, url, evidence
+               hazard, reason, actions, distribution, url, evidence, lot_codes, best_by_dates
         FROM recalls_normalized
         """
     ).fetchall()
@@ -121,7 +139,7 @@ def find_by_upc(
     rows = conn.execute(
         """
         SELECT recall_id, source, title, recall_date, brand, product, upcs,
-               hazard, reason, actions, distribution, url, evidence
+               hazard, reason, actions, distribution, url, evidence, lot_codes, best_by_dates
         FROM recalls_normalized
         WHERE list_contains(upcs, ?)
         """,
@@ -138,7 +156,7 @@ def search_recalls(
     rows = conn.execute(
         """
         SELECT recall_id, source, title, recall_date, brand, product, upcs,
-               hazard, reason, actions, distribution, url, evidence
+               hazard, reason, actions, distribution, url, evidence, lot_codes, best_by_dates
         FROM recalls_normalized
         WHERE lower(coalesce(brand, '')) LIKE ?
            OR lower(coalesce(product, '')) LIKE ?
